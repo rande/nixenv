@@ -20,7 +20,7 @@ user explicitly asks for changes.
 | `nix_config` / `nix_config_project` | `NIX_CONFIG` for trusted (base) vs untrusted (project) builds: `accept-flake-config`, sandbox, GitHub `access-tokens` (TOOL-04, TOOL-07). |
 | `cmd_build`, `cmd_build_project`, `project_profile` | Profile reset + `nix profile install` (TOOL-02); project flakes copied to `<project>/flake/`, installed as `path:/flake#$PROJECT_ATTR` into `proj-<name>` (TOOL-04, TOOL-05). |
 | `cmd_update`, `cmd_gc` | Lock bumps; garbage collection with live containers referencing store paths. |
-| `templates/*.nix`, `templates/flake.nix` (= `dashboard_model_flake`, TPL-14) | Project templates: `writeTextDir` services/hooks (TPL-03), indented-string traps (TPL-07), `hiPrio` collisions (TPL-09), windmill wrapper surgery (TPL-13). |
+| `templates/*.nix`, `templates/flake.nix` (= `dashboard_model_flake`, TPL-14) | Project templates: `writeTextDir` services/hooks (TPL-03), indented-string traps (TPL-07), `hiPrio` collisions (TPL-09). |
 | `dev/flake.nix`, `examples/hello/flake.nix` | Project flakes for the nested dev environment (DEV-01) and the smoke test. |
 | Runtime | Containers mount the store `:ro`; PATH = `~/.local/bin` → project profile → shared profile (TOOL-06); the entrypoint reads `$PROFILE/bin/*`, `etc/nixenv-hooks.sh`, `sv/*/run` from profiles (RUN-06/07). |
 

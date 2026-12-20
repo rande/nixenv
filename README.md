@@ -344,13 +344,10 @@ nixenv start  myblog                           # → https://myblog-8080.nixenv.
 
 nixenv init myworker --template=cloudflare   # Cloudflare Workers + wrangler
 nixenv start  myworker                         # → https://myworker-8787.nixenv.localhost/
-
-nixenv init flows    --template=windmill     # Windmill self-hosted + PostgreSQL
-nixenv start  flows                            # → https://flows-8000.nixenv.localhost/
 ```
 
 Shipped templates: `wordpress`, `cloudflare`, `symfony`,
-`headlesscms-directus-astro`, `windmill`.
+`headlesscms-directus-astro`.
 
 **One file = one template**, and that file *becomes the project's `flake.nix`* —
 so the result is an ordinary nixenv project you own and can edit, not a black

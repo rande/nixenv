@@ -35,5 +35,4 @@ Declared hosts/app-path feed the normal init flow before anything builds.
 
 ## How
 
-Shipped: `wordpress`, `cloudflare`, `symfony`, `headlesscms-directus-astro`,
-`windmill`.
+Shipped: `wordpress`, `cloudflare`, `symfony`, `headlesscms-directus-astro`.

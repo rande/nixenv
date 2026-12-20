@@ -25,4 +25,4 @@ keeps restarts instant.
 
 ## How
 
-Windmill is the exception: its scripts live in PostgreSQL (TPL-13).
+e.g. the wordpress hook returns at once when `.wordpress-installed` exists.

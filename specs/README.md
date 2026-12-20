@@ -146,7 +146,6 @@ enforced-by:                    # optional: tests that fail when it is broken
 - [TPL-10](templates/010-service-dependencies.md) Services exec in the foreground and wait for dependencies
 - [TPL-11](templates/011-declare-egress-hosts.md) Declare every host setup needs; a clean log proves nothing
 - [TPL-12](templates/012-verify-by-running.md) Verify a template by running it
-- [TPL-13](templates/013-windmill.md) Windmill template specifics
 - [TPL-14](templates/014-model-flake-in-sync.md) templates/flake.nix and the dashboard's model flake stay identical
 
 ### Release — Versioning, Homebrew, release script, CI

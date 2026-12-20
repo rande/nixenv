@@ -52,8 +52,8 @@ class Nixenv < Formula
     assert_match "Usage:", shell_output("#{bin}/nixenv --help")
 
     # The shipped templates must be the real thing, not an empty directory.
-    assert_predicate pkgshare/"templates/windmill.nix", :exist?
-    assert_match "nixenv:description", (pkgshare/"templates/windmill.nix").read
+    assert_predicate pkgshare/"templates/wordpress.nix", :exist?
+    assert_match "nixenv:description", (pkgshare/"templates/wordpress.nix").read
 
     # Without an engine nixenv must fail cleanly rather than hang or crash.
     output = shell_output("#{bin}/nixenv status 2>&1", 1)

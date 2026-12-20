@@ -249,8 +249,8 @@ h2 { font: 400 clamp(30px, 4vw, 42px)/1.1 var(--serif); margin: 0 0 10px; letter
 .honest b { color: var(--accent); font-family: var(--mono); font-size: 12px; letter-spacing: .1em; text-transform: uppercase; margin-right: 8px; }
 
 /* Templates — a drawing set, one sheet per stack */
-.dwg-set { display: grid; grid-template-columns: repeat(5, 1fr); border: 1.5px solid var(--ink); background: var(--paper); }
-@media (max-width: 1000px) { .dwg-set { grid-template-columns: repeat(3, 1fr); } }
+.dwg-set { display: grid; grid-template-columns: repeat(4, 1fr); border: 1.5px solid var(--ink); background: var(--paper); }
+@media (max-width: 1000px) { .dwg-set { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 680px) { .dwg-set { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 440px) { .dwg-set { grid-template-columns: 1fr; } }
 .dwg {
@@ -565,7 +565,7 @@ footer .sheet { display: flex; flex-wrap: wrap; gap: 20px; justify-content: spac
         <tr><td>R-07</td><td>Services under runit</td><td>Declare <code>sv/&lt;name&gt;/run</code> in the repo or flake; databases and workers start with the container and restart if they die.</td></tr>
         <tr><td>R-08</td><td>Export / import</td><td>Move a project between machines as one archive. Secrets stay out unless you ask, and imported settings are checked, not trusted.</td></tr>
         <tr><td>R-09</td><td>Claude CLI built in</td><td>One login for all projects; settings, hooks and MCP servers stay per project.</td></tr>
-        <tr><td>R-10</td><td>Ready-made stacks</td><td><code>init --template=wordpress</code> — or cloudflare, symfony, directus-astro, windmill. One file becomes the project's flake; the app installs itself on first start.</td></tr>
+        <tr><td>R-10</td><td>Ready-made stacks</td><td><code>init --template=wordpress</code> — or cloudflare, symfony, directus-astro. One file becomes the project's flake; the app installs itself on first start.</td></tr>
         <tr><td>R-11</td><td>Traffic capture</td><td><code>nixenv capture</code> records a project's HTTP(S), in and out, with mitmproxy — in a web UI or the terminal — without loosening the allowlist.</td></tr>
         <tr><td>R-12</td><td>A single file</td><td>The whole tool is one bash script (Bash 3.2 compatible), with its flake, entrypoint and dotfiles embedded.</td></tr>
       </tbody>
@@ -605,12 +605,6 @@ footer .sheet { display: flex; flex-wrap: wrap; gap: 20px; justify-content: spac
         <span class="no">T-04</span><h3>directus-astro</h3>
         <p>A headless CMS: Directus for content, Astro for the site.</p>
         <span class="spec">:4321 · :8055 · node · postgres</span>
-      </button>
-      <button class="dwg" aria-pressed="false" data-tpl="windmill" data-project="flows" data-port="8000"
-        data-first="<b>On first start</b> it brings up PostgreSQL, the Windmill server and two worker groups as services — no docker-compose. Scripts and flows live in the database; <code>wmill sync pull</code> writes them into the repo when you decide to.">
-        <span class="no">T-05</span><h3>windmill</h3>
-        <p>Self-hosted Windmill: server, workers and PostgreSQL.</p>
-        <span class="spec">:8000 · postgres · workers</span>
       </button>
     </div>
     <div class="tpl-detail">
