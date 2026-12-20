@@ -639,6 +639,15 @@ EOF
   fi
 fi
 
+# --- Project environment (<project>/env) ------------------------------------
+# nixenv parses the host-side <project>/env and mounts the result, a file of
+# `export KEY='value'` lines it quoted itself, read-only here. Sourced LAST in
+# .zshenv so its values win over the defaults above (names nixenv sets are
+# refused on the host), and at every login, so a 'start' that refreshed it
+# reaches new shells without a restart. Hooks and services get it in the
+# background block below.
+echo 'if [ -r /etc/nixenv/env.sh ]; then . /etc/nixenv/env.sh; fi' >> "$HOME_DIR/.zshenv"
+
 # --- Custom /etc/hosts ------------------------------------------------------
 # If /etc/hosts is writable (nixenv bind-mounted one we own), rebuild it from
 # base entries + two optional extra sources, in order:
@@ -809,6 +818,12 @@ HOOK_STATUS="$HOME_DIR/.nixenv-hooks.status"   # ok | failed …, read by the ho
 echo "starting" > "$HOOK_STATUS" 2>/dev/null || true
 
 (
+# 1a1. <project>/env for the hooks and every project service (they inherit
+# this block's environment). Here, not in the main script, so nothing in it
+# reaches sshd's setup. `sh -n` first: a syntax error in a sourced file would
+# end this whole block (no services), and 'start' may be rewriting it.
+if [ -r /etc/nixenv/env.sh ] && sh -n /etc/nixenv/env.sh 2>/dev/null; then . /etc/nixenv/env.sh; fi
+
 # 1a2. On a restricted project the proxy is the ONLY route out, and the hook
 # below may need it immediately (template first-run setup: composer/npm/wp-cli).
 # 'run' starts the proxy first, but give DNS a moment to settle rather than
@@ -1028,6 +1043,11 @@ export http_proxy="$NIXENV_EGRESS_PROXY" https_proxy="$NIXENV_EGRESS_PROXY"
 export NO_PROXY="localhost,127.0.0.1,::1" no_proxy="localhost,127.0.0.1,::1"
 EOF
 fi
+
+# <project>/env: parsed and quoted by nixenv on the HOST (the dev container
+# can't write it), mounted read-only. Last, so its values win over the
+# defaults above; names nixenv sets are refused on the host.
+echo 'if [ -r /etc/nixenv/env.sh ]; then . /etc/nixenv/env.sh; fi' >> "$HOME_DIR/.zshenv"
 
 SSHD="$PROFILE/bin/sshd"
 [ -x "$SSHD" ] || { echo "nixenv: sshd not found in profile"; exit 1; }
@@ -1593,6 +1613,11 @@ container_needs_recreate() {
     warn "'$name' runs with limits '${have:-none}', but $(project_dir "$name")/limits says '${want:-none}'"
     stale=1
   fi
+  # <project>/env: a container created before it has no /etc/nixenv/env.sh.
+  if [ "$(project_env_count "$name")" != 0 ] && ! printf '%s' "$mounts" | grep -q '/etc/nixenv/env.sh'; then
+    warn "'$name' was started before <project>/env existed — its variables are not set there"
+    stale=1
+  fi
   [ -n "$stale" ] || return 0
   echo "    apply it with: $0 stop $name && $0 start $name"
   return 1
@@ -2092,6 +2117,120 @@ project_limit_args() {
   done
 }
 LIMITS_LABEL="nixenv.limits"
+
+# Environment variables for a project, from the host-side file
+#   ~/.nixenv/projects/<project>/env
+# set in BOTH the project container (login shells, 'shell', 'run <p> cmd',
+# hooks, services) and the deploy container. Same syntax as ~/.nixenv/config:
+# KEY=VALUE lines, '#' comments, an optional 'export ', blanks around '=', one
+# pair of matching quotes. It is PARSED here, never sourced: project_env_write
+# turns it into <project>/.env.sh, one `export KEY='value'` line per valid
+# entry, quoted by us, which both entrypoints source (mounted read-only at
+# /etc/nixenv/env.sh). The dev container can write neither file, so the deploy
+# container can trust them (DEP-01).
+# Refused names: what nixenv sets itself (PATH, the proxy and CA variables, the
+# deploy container's GIT_CONFIG_* hardening, ssh's SSH_*), and every UPPERCASE
+# variable the entrypoints use internally — the hooks and services run in the
+# entrypoint's own shell, so one of those would change what it does. Names must
+# start with a letter, so the entrypoints' `_x` scratch variables are safe too.
+PROJECT_ENV_RESERVED="PATH HOME USER LOGNAME SHELL PWD TERM HISTFILE PROFILE ZSH ZSH_CACHE_DIR ZMX_DIR CLAUDE_CODE_PROJECT_DIR_NAME HTTP_PROXY HTTPS_PROXY http_proxy https_proxy NO_PROXY no_proxy SSL_CERT_FILE NIX_SSL_CERT_FILE CURL_CA_BUNDLE REQUESTS_CA_BUNDLE GIT_SSL_CAINFO NODE_EXTRA_CA_CERTS APP_USER APP_MOUNT HOME_DIR SSHD_PORT SSHD SSHKEYGEN SSHRUN RUNSV SVROOT HOSTKEYS SFTP HOOK_STATUS ZSH_BIN CA_BUNDLE"
+PROJECT_ENV_RESERVED_PREFIXES="NIXENV_ GIT_CONFIG_ SSH_"
+valid_env_name() {
+  case "$1" in ''|[!A-Za-z]*|*[!A-Za-z0-9_]*) return 1;; esac
+  [ "${#1}" -le 128 ]
+}
+env_name_reserved() {
+  local p
+  case " $PROJECT_ENV_RESERVED " in *" $1 "*) return 0;; esac
+  for p in $PROJECT_ENV_RESERVED_PREFIXES; do
+    case "$1" in "$p"*) return 0;; esac
+  done
+  return 1
+}
+# The `export KEY='value'` lines for <project>/env on stdout; warnings on
+# stderr name the line and the key, never a value (it is often a secret).
+project_env_exports() {
+  local f line key val q n=0
+  f="$(project_dir "$1")/env"
+  [ -f "$f" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1))
+    line="${line%$'\r'}"                              # CRLF files
+    line="${line#"${line%%[![:space:]]*}"}"           # leading blanks
+    case "$line" in ""|\#*) continue ;; esac
+    case "$line" in "export "*) line="${line#export }"; line="${line#"${line%%[![:space:]]*}"}" ;; esac
+    case "$line" in
+      *=*) ;;
+      *) warn "$f:$n: not KEY=VALUE — ignored" >&2; continue ;;
+    esac
+    key="${line%%=*}"; key="${key%"${key##*[![:space:]]}"}"
+    val="${line#*=}"; val="${val#"${val%%[![:space:]]*}"}"; val="${val%"${val##*[![:space:]]}"}"
+    if ! valid_env_name "$key"; then
+      warn "$f:$n: '$key' is not a variable name (letters, digits, _; starting with a letter) — ignored" >&2
+      continue
+    fi
+    if env_name_reserved "$key"; then
+      warn "$f:$n: $key is set by nixenv — ignored" >&2
+      continue
+    fi
+    case "$val" in
+      \"*\"|\'*\') q="${val%"${val#?}"}"; val="${val#"$q"}"; val="${val%"$q"}" ;;
+    esac
+    # Single quotes: nothing in the value is expanded when it is sourced.
+    q="$(printf '%s' "$val" | sed "s/'/'\\\\''/g")"
+    printf "export %s='%s'\n" "$key" "$q"
+  done < "$f"
+}
+# Created (comments only, mode 600) when missing, so the file is discoverable.
+# Never overwrites an existing one.
+write_env_scaffold() {
+  local f; f="$(project_dir "$1")/env"
+  if [ -e "$f" ] || [ -L "$f" ]; then return 0; fi
+  ( umask 077; cat > "$f" <<'EOF'
+# nixenv: environment variables for this project (auto-created, empty).
+# KEY=VALUE, one per line; '#' comments, an optional 'export ' and one pair of
+# quotes are accepted. Parsed by nixenv on the host, never run as a script.
+#
+# Set in the project container (ssh/shell sessions, hooks, services) AND in the
+# deploy container. 'nixenv start <project>' applies an edit: new shells see it
+# at once, hooks and services after 'nixenv stop <project> && nixenv start
+# <project>'. 'nixenv deploy' reads it at each session.
+#
+# Meant for secrets: mode 600, and 'export' includes it only with --with-home.
+# Names nixenv sets itself (PATH, HOME, NIXENV_*, the proxy variables…) are
+# refused with a warning.
+#
+#   API_URL=https://api.example.com
+#   export SENTRY_DSN="https://key@sentry.example.com/1"
+EOF
+  )
+}
+# Writes <project>/.env.sh from <project>/env (scaffolding env first). Always
+# writes it, empty when there is nothing to set, so the bind mount exists from
+# the container's creation and a later edit reaches new shells without a
+# restart. Rewritten IN PLACE (`>` keeps the inode the container has mounted).
+project_env_write() {
+  local pdir out; pdir="$(project_dir "$1")"
+  local _mf
+  for _mf in env .env.sh; do
+    if [ -L "$pdir/$_mf" ]; then
+      die "$pdir/$_mf is a symlink — refusing to use it (replace it with a regular file)"
+    fi
+  done
+  write_env_scaffold "$1"
+  out="$(project_env_exports "$1")"
+  ( umask 077
+    {
+      echo "# GENERATED by nixenv from the 'env' file next to this one — edit that file."
+      if [ -n "$out" ]; then printf '%s\n' "$out"; fi
+    } > "$pdir/.env.sh" )
+  chmod 600 "$pdir/.env.sh" "$pdir/env" 2>/dev/null || true
+}
+# Number of variables set by <project>/.env.sh (0 when none).
+project_env_count() {
+  local n; n="$(grep -c '^export ' "$(project_dir "$1")/.env.sh" 2>/dev/null || true)"
+  printf '%s' "${n:-0}"
+}
 
 # Defence-in-depth flags for every container nixenv runs long-lived.
 # The containers already run as your uid with no usable root, so none of this
@@ -2891,6 +3030,7 @@ cmd_init() {
   local port; port="$(project_port "$name")"
   write_host_ssh_config "$name"
   write_extra_parameters "$name"
+  write_env_scaffold "$name"     # <project>/env (comments only, mode 600)
 
   ok "Project '$name' ready"
   echo "   home → /home/$APP_USER  (volume $(home_volume "$name"); seed: $pdir/home)"
@@ -3204,6 +3344,9 @@ cmd_run() {
   ensure_project_ssh_key "$pdir" # the ONLY key sshd accepts; before the config
   write_host_ssh_config "$name" # <project>/ssh/config for `ssh <project>`
   write_extra_parameters "$name" # <project>/extra-parameters (empty scaffold)
+  # <project>/env → <project>/.env.sh, mounted at /etc/nixenv/env.sh. Also for a
+  # running container: its new shells read the refreshed file.
+  project_env_write "$name"
 
   # --- Start a detached container: unprivileged sshd under runit -------------
   local port; port="$(project_port "$name")"
@@ -3340,6 +3483,7 @@ cmd_run() {
       -v "$pdir/shadow":/etc/shadow:ro \
       -v "$pdir/ssh/authorized_keys":/etc/nixenv/authorized_keys:ro \
       -v "$pdir/ssh/host_ed25519_key":/etc/nixenv/ssh_host_ed25519_key:ro \
+      -v "$pdir/.env.sh":/etc/nixenv/env.sh:ro \
       -v "$cprof/dot-claude":/home/"$APP_USER"/.claude \
       -v "$CLAUDE_DIR/projects/nixenv-$name":/home/"$APP_USER"/.claude/projects \
       -v "$CLAUDE_DIR/.credentials.json":/home/"$APP_USER"/.claude/.credentials.json \
@@ -5992,6 +6136,7 @@ nixenv build shop --dir=nix</pre></td></tr>
           <tr><td>limits</td><td>memory=/cpus= limits for the container (limits writes it)</td></tr>
           <tr><td>hosts.extra</td><td>extra /etc/hosts lines (host appends)</td></tr>
           <tr><td>extra-parameters</td><td>engine flags passed verbatim to the container&#x27;s run</td></tr>
+          <tr><td>env</td><td>KEY=VALUE environment variables, set in the project and deploy containers</td></tr>
           <tr><td>deploy_hosts</td><td>extra egress hosts for deploy only</td></tr>
           <tr><td>capture</td><td>capture directions (capture … on writes it)</td></tr>
         </tbody>
@@ -6804,7 +6949,7 @@ deploy_open() {
   local pdir cname appv appmnt _mf; pdir="$(project_dir "$name")"
   cname="$(deploy_container_name "$name")"
   appv="$(app_volume "$name")"; appmnt="$(project_app_mount "$name")"
-  for _mf in app_mount allowed_hosts deploy_hosts deploy_ssh_config deploy_gitconfig deploy_known_hosts \
+  for _mf in app_mount allowed_hosts deploy_hosts deploy_ssh_config deploy_gitconfig deploy_known_hosts env .env.sh \
              home/.gitconfig.identity home/.gitconfig.credentials home/.git-credentials; do
     [ ! -L "$pdir/$_mf" ] || die "$pdir/$_mf is a symlink — refusing to use it (replace it with a regular file)"
   done
@@ -6816,6 +6961,7 @@ deploy_open() {
 
   write_passwd_files "$pdir"
   ensure_project_ssh_key "$pdir"   # same key + pinned host key as 'ssh <project>'
+  project_env_write "$name"        # <project>/env, shared with the dev container
   local deployv; deployv="$(deploy_volume "$name")"
   ensure_deploy_volume "$name" || die "could not prepare the deploy state volume '$deployv'"
 
@@ -6878,6 +7024,7 @@ deploy_open() {
     -v "$pdir/shadow":/etc/shadow:ro \
     -v "$pdir/ssh/authorized_keys":/etc/nixenv/authorized_keys:ro \
     -v "$pdir/ssh/host_ed25519_key":/etc/nixenv/ssh_host_ed25519_key:ro \
+    -v "$pdir/.env.sh":/etc/nixenv/env.sh:ro \
     -v "$DEPLOY_ENTRYPOINT_FILE":/usr/local/bin/nixenv-deploy-entrypoint:ro \
     -w "$appmnt" \
     -e HOME=/home/"$APP_USER" \
@@ -7056,9 +7203,11 @@ cmd_delete() {
 #     and paths, and the project's keys are re-created so an archive someone
 #     hands you can't come with a key they also hold;
 #   * capture, capture-trust — whether THIS machine's mitmproxy CA is trusted.
-EXPORT_SKIP_PATHS="passwd group shadow port etc-hosts flake ssh/config ssh/known_hosts ssh/authorized_keys ssh/id_ed25519 ssh/id_ed25519.pub ssh/host_ed25519_key ssh/host_ed25519_key.pub capture capture-trust"
-# Secrets in the home seed: exported only with --with-home, like the home volume.
-EXPORT_SECRET_PATHS="home/.git-credentials home/.gitconfig.credentials home/.ssh"
+#   * .env.sh — generated from env on every start/deploy.
+EXPORT_SKIP_PATHS="passwd group shadow port etc-hosts .env.sh flake ssh/config ssh/known_hosts ssh/authorized_keys ssh/id_ed25519 ssh/id_ed25519.pub ssh/host_ed25519_key ssh/host_ed25519_key.pub capture capture-trust"
+# Secrets: exported only with --with-home, like the home volume — the seed's
+# credentials, and <project>/env (environment variables, typically tokens).
+EXPORT_SECRET_PATHS="env home/.git-credentials home/.gitconfig.credentials home/.ssh"
 
 # path_in_list <relative path> <list>: the path, or a dir it sits under, is listed.
 path_in_list() {
@@ -7319,9 +7468,9 @@ EOF
     warn "the deploy state volume ($(deploy_volume "$name")) is included — if your deploy tools keep secrets there (terraform state…), treat the archive as a SECRET"
   fi
   if [ "$with_home" = 1 ]; then
-    warn "--with-home: this archive contains ~/.ssh and git credentials (volume + seed) — treat it as a SECRET"
+    warn "--with-home: this archive contains ~/.ssh and git credentials, and <project>/env (volume + seed) — treat it as a SECRET"
   else
-    echo "   home:   NOT included (no ssh keys or git credentials)."
+    echo "   home:   NOT included (no ssh keys or git credentials, nor <project>/env)."
     echo "           import reseeds dotfiles and asks for a git identity."
     echo "           Shell history, nvim plugins and ~/.local/bin are not kept —"
     echo "           add --with-home if you want them."
@@ -7360,7 +7509,7 @@ confirm_tty() {
 #     Content is copied with `cat` into a fresh file, so no link or mode survives;
 #   * files regenerated here (EXPORT_SKIP_PATHS) are ignored even if present;
 #   * extra-parameters, deploy_ssh_config, deploy_gitconfig, deploy_known_hosts,
-#     ssh/authorized_keys.extra → shown and applied only after an interactive
+#     ssh/authorized_keys.extra, env → shown and applied only after an interactive
 #     yes (import_gated); otherwise parked as <file>.imported;
 #   * ports             → loopback-only specs kept, anything binding another
 #                         address dropped (bare host:container → 127.0.0.1:…);
@@ -7399,6 +7548,9 @@ import_meta_files() {
         import_gated "$src" "$dst" "$name" "deploy_known_hosts (pre-trusted server host keys for deploy)";;
       ssh/authorized_keys.extra)
         import_gated "$src" "$dst" "$name" "extra authorized ssh keys (they can log into the project container)";;
+      env)
+        import_gated "$src" "$dst" "$name" "environment variables for the project AND deploy containers (LD_PRELOAD, BASH_ENV, GIT_SSH_COMMAND… run code next to your ssh agent)"
+        chmod 600 "$dst" "$dst.imported" 2>/dev/null || true;;
       ports)
         kept=""; dropped=""
         while IFS= read -r line || [ -n "$line" ]; do
@@ -7663,6 +7815,7 @@ $(printf '%s\n' "$tar_err" | tail -n 5 | sed 's/^/       /')"
   fi
 
   write_extra_parameters "$name"
+  write_env_scaffold "$name"
   write_host_ssh_config "$name"
   rm -rf "$stage"; trap - EXIT
 
@@ -8170,6 +8323,8 @@ Per-project (runtime runs as non-root user '$APP_USER'):
   <project>/port        → the project's stable random host SSH port
   <project>/ports       → extra published ports (one per line; via 'expose')
   <project>/limits      → memory=/cpus= limits for the container (via 'limits')
+  <project>/env         → KEY=VALUE environment variables for the project AND
+                          deploy containers (parsed, never sourced; mode 600)
   <project>/hosts.extra → extra /etc/hosts lines (native "ip name" format), merged
                           into /etc/hosts at container start (edit by hand or 'host')
   <project>/unrestricted → opt-OUT marker: egress restriction disabled for this

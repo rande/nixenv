@@ -20,11 +20,12 @@ enforced-by:
   parameters, `ssh/authorized_keys.extra`, the home seed (dotfiles, git
   identity), and any file added in future.
 - It MUST NOT carry what is regenerated per machine (`EXPORT_SKIP_PATHS`):
-  `passwd`/`group`/`shadow`, `port`, `etc-hosts`, `flake/`, the generated
+  `passwd`/`group`/`shadow`, `port`, `etc-hosts`, `.env.sh`, `flake/`, the generated
   `ssh/` files (`config`, `known_hosts`, `authorized_keys`, the project key and
   host key), and `capture`/`capture-trust`.
-- The seed's secrets (`EXPORT_SECRET_PATHS`: `home/.git-credentials`,
-  `home/.gitconfig.credentials`, `home/.ssh/`) travel only with `--with-home`.
+- Secrets (`EXPORT_SECRET_PATHS`: `env` (RUN-17), the seed's
+  `home/.git-credentials`, `home/.gitconfig.credentials`, `home/.ssh/`) travel
+  only with `--with-home`.
 - Symlinks are never followed into an archive.
 
 ## Why

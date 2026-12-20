@@ -954,6 +954,8 @@ dev container):
 - `deploy_ssh_config` — included by the deploy `~/.ssh/config` (server aliases, users).
 - `deploy_known_hosts` — persists across sessions; first contact is
   trust-on-first-use, a changed key is refused.
+- `env` — environment variables shared with the dev container (see
+  [Environment variables](#environment-variables)).
 
 **How it connects:** the container's sshd listens on **loopback only**, and the
 host reaches it with `ProxyCommand <engine> exec -i … socat`, so there is no
@@ -1050,6 +1052,7 @@ Host-side, `~/.nixenv/projects/<name>/` keeps only small state: `home/` (the
 the generated `passwd`/`group`/`shadow` (the container's user db), `port`,
 `ports`, `app_mount` (custom code-volume path, if set), `hosts.extra`
 (local `/etc/hosts` entries, if any), `extra-parameters` (see below),
+`env` (environment variables, see below),
 `capture` (present while [`capture`](#capturing-traffic-capture) is on),
 `deploy_hosts`/`deploy_ssh_config`/`deploy_gitconfig`/`deploy_known_hosts` (for
 [`deploy`](#deploying-deploy)), and
@@ -1063,6 +1066,34 @@ or your `--app-path`).
 Git identity is stored per project in `home/.gitconfig.identity`, which the
 project's `.gitconfig` includes — so re-running `init` never duplicates the
 `[user]` block.
+
+### Environment variables
+
+`~/.nixenv/projects/<project>/env` sets environment variables in the project
+container (ssh and `shell` sessions, `start` hooks, services) **and** in the
+[`deploy`](#deploying-deploy) container. `init` and `start` create it empty
+(comments only, mode 600):
+
+```
+API_URL=https://api.example.com
+export SENTRY_DSN="https://key@sentry.example.com/1"
+```
+
+One `KEY=VALUE` per line, `#` comments, an optional `export ` and one pair of
+quotes. nixenv parses it on the host and never runs it as a script, so `$HOME`
+or `$(…)` in a value stay literal. Names nixenv sets itself (`PATH`, `HOME`,
+`NIXENV_*`, the proxy and CA variables, `SSH_*`, `GIT_CONFIG_*`…) are refused
+with a warning.
+
+`nixenv start <project>` applies an edit, even to a running container: new
+shells see it at once, hooks and services after `nixenv stop <project> &&
+nixenv start <project>`. Each `deploy` session reads it afresh. The dev
+container can't write the file, which is why the deploy container can trust it.
+Keep production-only secrets out of it (it reaches the dev container too):
+those belong in `/deploy` (see [`deploy`](#deploying-deploy)).
+
+It is meant for secrets, so `export` includes it only with `--with-home`, and
+`import` shows it and asks before applying it.
 
 ### Extra engine parameters
 
@@ -1346,7 +1377,7 @@ state volume if [`deploy`](#deploying-deploy) has created one, plus everything
 in `~/.nixenv/projects/<project>/` that isn't regenerated per machine — egress
 and deploy settings, ports, hosts, extra engine parameters, your extra
 authorized ssh keys, and the home seed with its git identity. Git credentials in
-the seed travel only with `--with-home`. If your deploy tools keep secrets in
+the seed and the `env` file travel only with `--with-home`. If your deploy tools keep secrets in
 `/deploy` (terraform state often does), `export` warns that the archive holds
 them; `import` restores that volume only into `/deploy` of the deploy container.
 
@@ -1354,7 +1385,7 @@ them; `import` restores that volume only into `/deploy` of the deploy container.
 lists and ports are re-validated (ports stay on loopback), the git identity is
 rebuilt from name and email only, and anything that changes how the container is
 created or who can log in — `extra-parameters`, `unrestricted`, the deploy ssh/git
-configs and known hosts, extra authorized keys — is shown and applied only after
+configs and known hosts, extra authorized keys, `env` — is shown and applied only after
 you answer yes. Without a terminal, or if you say no, those files are kept next
 to their target as `<file>.imported` for you to review and rename.
 

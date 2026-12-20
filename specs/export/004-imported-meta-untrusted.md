@@ -19,7 +19,8 @@ enforced-by:
   ignored even when present.
 - Files that change how the container is created, who can log in, or what runs
   next to the agent — `extra-parameters`, `deploy_ssh_config`,
-  `deploy_gitconfig`, `deploy_known_hosts`, `ssh/authorized_keys.extra` — are
+  `deploy_gitconfig`, `deploy_known_hosts`, `ssh/authorized_keys.extra`, `env`
+  (RUN-17: `LD_PRELOAD`, `BASH_ENV`… run code next to the agent) — are
   SHOWN and applied only after an interactive yes (`import_gated`); otherwise
   they land as `<file>.imported`. `--yes` does NOT grant it.
 - `ports` keeps only loopback specs (`safe_port_spec`; bare `H:C` becomes

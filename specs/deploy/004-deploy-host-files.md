@@ -23,6 +23,8 @@ enforced-by:
 - Host files `deploy_gitconfig` (included by `.gitconfig`), `deploy_ssh_config`
   (included by `.ssh/config`) and `deploy_known_hosts` (read-write,
   `StrictHostKeyChecking accept-new`) are mounted when present.
+  `<project>/env` reaches it as the parsed `.env.sh`, mounted read-only and
+  sourced last by `.zshenv` (RUN-17).
 - `deploy_ssh_config` MUST be included through a copy the deploy entrypoint
   makes in the tmpfs `~/.ssh` at mode 600, never the bind-mounted file:
   ssh refuses an `Include`d config that its group or others can write, and a

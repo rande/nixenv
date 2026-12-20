@@ -25,3 +25,4 @@ change alters a rule, update its spec in the same commit.
 - RUN-14 sync-home refreshes dotfiles into an existing home volume: @../../specs/runtime/014-sync-home.md
 - RUN-15 run, shell, ssh, stop and logs lifecycle: @../../specs/runtime/015-run-stop-lifecycle.md
 - RUN-16 Memory and CPU limits come from <project>/limits: @../../specs/runtime/016-memory-cpu-limits.md
+- RUN-17 <project>/env sets variables in the project and deploy containers: @../../specs/runtime/017-project-env.md
