@@ -9,6 +9,11 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 export GIT_CONFIG_GLOBAL="$T/gitconfig"; : > "$GIT_CONFIG_GLOBAL"
 git config --global init.defaultBranch main
+# release.sh asks git for a github.com credential: never the developer's real
+# one (Keychain, credential store). An empty helper clears every helper set
+# before it, including Apple git's built-in osxkeychain.
+export GIT_CONFIG_NOSYSTEM=1
+git config --global credential.helper ''
 
 # --- a minimal copy of the repo, pushed to a bare "origin" -----------------------
 git init -q --bare "$T/origin.git"
@@ -33,35 +38,51 @@ chmod +x "$W/release.sh" "$W/tests/run.sh" "$W/packaging/homebrew/update-formula
 mkdir -p "$T/bin"
 # curl: `-o FILE URL` for the tag tarball → archive of the tagged commit; the
 # REST API → canned JSON (FAKE_FAIL = the run failed, FAKE_RELEASE = a GitHub
-# release exists). Calls are logged to FAKE_LOG, with whether a token came in.
+# release exists, FAKE_HTTP = force that status). Like the real API call, the
+# body goes to -o FILE and -w prints the HTTP code. Calls are logged to
+# FAKE_LOG with the token they carried (read from --config on stdin).
 cat > "$T/bin/curl" <<'CURL'
 #!/bin/sh
-out="" url="" method=GET cfg=0
+out="" url="" method=GET cfg=0 w=""
 while [ $# -gt 0 ]; do case "$1" in
-  -o) out="$2"; shift;; -X) method="$2"; shift;; --config) cfg=1; shift;;
+  -o) out="$2"; shift;; -X) method="$2"; shift;; --config) cfg=1; shift;; -w) w="$2"; shift;;
   -H|--max-time) shift;; -*) ;; *) url="$1";; esac; shift; done
-tok=""; [ "$cfg" = 1 ] && grep -q Authorization && tok=" token"
+tok=""; [ "$cfg" = 1 ] && tok="$(sed -n 's/.*Bearer \([^"]*\)".*/ \1/p')"
 echo "$method $url$tok" >> "$FAKE_LOG"
 case "$url" in
   */archive/refs/tags/v*.tar.gz)
     t="${url##*/tags/}"; t="${t%.tar.gz}"
-    git -C "$FAKE_ORIGIN" archive --format=tar.gz --prefix="nixenv-${t#v}/" "$t" > "$out" ;;
-  */actions/workflows/*/runs*) echo '{"total_count":1,"workflow_runs":[{"id":4242,"name":"release"}]}' ;;
-  */actions/runs/4242/jobs)
-    printf '{\n  "jobs": [\n    {\n      "name": "Verify",\n      "steps": [\n'
-    printf '        {\n          "name": "Set up job",\n          "status": "completed",\n          "conclusion": "success"\n        },\n'
-    printf '        {\n          "name": "Unit tests",\n          "status": "completed",\n          "conclusion": "failure"\n        }\n      ]\n    }\n  ]\n}\n' ;;
-  */actions/runs/4242)
-    if [ -f "$FAKE_FAIL" ]; then echo '{"id":4242,"status":"completed","conclusion":"failure"}'
-    else echo '{"id":4242,"status":"completed","conclusion":"success"}'; fi ;;
-  */releases/tags/*) [ -f "$FAKE_RELEASE" ] || exit 22; echo '{"url":"x","id":777,"author":{"id":1}}' ;;
-  */releases/777) [ "$method" = DELETE ] || exit 22 ;;
-  *) exit 0 ;;
+    git -C "$FAKE_ORIGIN" archive --format=tar.gz --prefix="nixenv-${t#v}/" "$t" > "$out"; exit 0 ;;
 esac
+code=200 body=""
+case "$url" in
+  */actions/workflows/*/runs*) body='{"total_count":1,"workflow_runs":[{"id":4242,"name":"release"}]}' ;;
+  */actions/runs/4242/jobs)
+    body="$(printf '{\n  "jobs": [\n    {\n      "name": "Verify",\n      "steps": [\n'
+      printf '        {\n          "name": "Set up job",\n          "status": "completed",\n          "conclusion": "success"\n        },\n'
+      printf '        {\n          "name": "Unit tests",\n          "status": "completed",\n          "conclusion": "failure"\n        }\n      ]\n    }\n  ]\n}\n')" ;;
+  */actions/runs/4242)
+    if [ -f "$FAKE_FAIL" ]; then body='{"id":4242,"status":"completed","conclusion":"failure"}'
+    else body='{"id":4242,"status":"completed","conclusion":"success"}'; fi ;;
+  */releases/tags/*)
+    if [ -f "$FAKE_RELEASE" ]; then body='{"url":"x","id":777,"author":{"id":1}}'
+    else code=404 body='{"message":"Not Found"}'; fi ;;
+  */releases/777) if [ "$method" = DELETE ]; then code=204; else code=404; fi ;;
+esac
+if [ -n "${FAKE_HTTP:-}" ]; then
+  code="$FAKE_HTTP"
+  case "$code" in
+    401) body='{"message":"Bad credentials"}' ;;
+    403) body='{"message":"API rate limit exceeded for 1.2.3.4."}' ;;
+  esac
+fi
+if [ -n "$out" ]; then printf '%s' "$body" > "$out"; else printf '%s' "$body"; fi
+if [ -n "$w" ]; then printf '%s' "$code"; fi
+exit 0
 CURL
 chmod +x "$T/bin/curl"
 export PATH="$T/bin:$PATH" FAKE_ORIGIN="$T/origin.git" FAKE_FAIL="$T/fail" \
-  FAKE_RELEASE="$T/release" FAKE_LOG="$T/curl.log" RELEASE_POLL_INTERVAL=0
+  FAKE_RELEASE="$T/release" FAKE_LOG="$T/curl.log" RELEASE_POLL_INTERVAL=0 RELEASE_LOOKUP_INTERVAL=0
 export NIXENV_REPO="fake/nixenv" TAP_URL="$T/tap.git"
 unset GITHUB_TOKEN; export GITHUB_TOKEN_FILE="$T/no-token"   # never the real one
 rel() { ( cd "$W" && ./release.sh "$@" ) 2>&1; }
@@ -140,10 +161,38 @@ assert_contains "$out" "needs a token" "explains why"
 # ...deleted through the API with one (sent via --config, not argv).
 : > "$FAKE_LOG"
 out="$(GITHUB_TOKEN=ghp_test rel 9.8.7 --yes --retag)" || fail "--retag failed: $out"
-grep -q "^DELETE .*/repos/fake/nixenv/releases/777 token$" "$FAKE_LOG" || fail "release not deleted with the token: $(cat "$FAKE_LOG")"
+grep -q "^DELETE .*/repos/fake/nixenv/releases/777 ghp_test$" "$FAKE_LOG" || fail "release not deleted with the token: $(cat "$FAKE_LOG")"
 rm -f "$FAKE_RELEASE"
 assert_eq "$(git -C "$T/origin.git" rev-parse 'v9.8.7^{}')" "$(git -C "$W" rev-parse HEAD~1)" \
   "tag moved to the fixed commit (HEAD~1: the formula commit came after it)"
+
+# --- which token the API gets --------------------------------------------------------------
+# The tag is on HEAD~1 and HEAD only adds the formula: each run resumes, looks
+# the workflow run up through the API, and has nothing left to publish.
+runs_tokens() { grep ' .*/actions/workflows/' "$FAKE_LOG" | sed -n 's/^GET [^ ]*//p' | sort -u | tr -d '\n'; }
+printf 'https://me:ghp_fromgit@github.com\n' > "$T/creds"
+git config --global --add credential.helper "store --file=$T/creds"
+printf 'ghp_fromfile\n' > "$T/token-file"
+: > "$FAKE_LOG"; out="$(GITHUB_TOKEN_FILE="$T/token-file" rel 9.8.7 --yes)" || fail "resume with git's credential: $out"
+assert_eq "$(runs_tokens)" " ghp_fromgit" "git's credential for github.com is the default"
+: > "$FAKE_LOG"; out="$(GITHUB_TOKEN=ghp_env GITHUB_TOKEN_FILE="$T/token-file" rel 9.8.7 --yes)" || fail "resume with \$GITHUB_TOKEN: $out"
+assert_eq "$(runs_tokens)" " ghp_env" "\$GITHUB_TOKEN wins over git's credential"
+printf 'https://me:hunter2@github.com\n' > "$T/creds"           # an account password, not a token
+: > "$FAKE_LOG"; out="$(GITHUB_TOKEN_FILE="$T/token-file" rel 9.8.7 --yes)" || fail "resume with a password stored: $out"
+assert_eq "$(runs_tokens)" " ghp_fromfile" "a stored password is never sent; the token file is next"
+grep -q hunter2 "$FAKE_LOG" && fail "the account password reached curl"
+printf 'https://me:ghp_fromgit@github.com\n' > "$T/creds"
+# A rejected token or a rate limit stops at the first call and says why,
+# instead of polling for two minutes and reporting "no run showed up".
+: > "$FAKE_LOG"; out="$(FAKE_HTTP=401 rel 9.8.7 --yes)" && fail "a rejected token must stop the release"
+assert_contains "$out" "rejected the token from git's credential for github.com (HTTP 401" "names the 401 and the token's source"
+assert_not_contains "$out" "showed up" "no misleading 'no run' message"
+assert_eq "$(grep -c '/actions/workflows/' "$FAKE_LOG")" "1" "a 401 is not retried"
+out="$(FAKE_HTTP=403 rel 9.8.7 --yes)" && fail "a rate limit must stop the release"
+assert_contains "$out" "rate limit reached (HTTP 403" "names the rate limit"
+out="$(FAKE_HTTP=502 rel 9.8.7 --yes)" && fail "a broken API must not pass"
+assert_contains "$out" "GitHub API: HTTP 502" "other errors are shown, not swallowed"
+git config --global --unset-all credential.helper; git config --global credential.helper ''
 
 # --- the tap clone must be ignored, or release.sh refuses --------------------------------
 grep -qx '/homebrew-nixenv/' "$REPO_DIR/.gitignore" || fail ".gitignore must ignore /homebrew-nixenv/"

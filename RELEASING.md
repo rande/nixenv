@@ -23,10 +23,15 @@ It's safe to re-run: it resumes where it stopped, and does nothing once the
 release is complete. If a release failed and you've pushed a fix, move the tag
 with `./release.sh X.Y.Z --retag` (it also deletes the failed GitHub release, after
 confirming). `--yes` skips the prompt. It needs only `git` and `curl` — no
-GitHub CLI. Reads are anonymous (60 API requests/hour per IP, enough for a
-release); a token in `$GITHUB_TOKEN` or `~/.nixenv/github_token` lifts that
-limit, and `--retag` needs one (Contents: write) to delete a failed GitHub
-release — without it, delete the release on its page and re-run. The push
+GitHub CLI. For the API it uses, first found: `$GITHUB_TOKEN`, else **the token
+git pushes with** (`git credential fill` for github.com: a credential store, the
+macOS Keychain, Git Credential Manager; only a token-shaped password, never an
+account password, and never a prompt), else `~/.nixenv/github_token`. Without
+any, reads are anonymous (60 API requests/hour per IP, enough for a release).
+`--retag` needs a token with Contents: write to delete a failed GitHub release —
+without it, delete the release on its page and re-run. A rejected token (401) or
+a rate limit stops it at once with the cause and the token's source; it never
+turns into "no run showed up". The push
 shows git's own output: if it seems to stop there, git is waiting for
 credentials or a signing passphrase.
 

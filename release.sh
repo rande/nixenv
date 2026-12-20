@@ -23,11 +23,15 @@
 # Release order is fixed by the sha256: the Homebrew formula hashes the tarball
 # GitHub generates for the tag, which doesn't exist until the tag is pushed.
 # Needs: git, curl. No GitHub CLI: the workflow is followed through the public
-# REST API. A token is optional ($GITHUB_TOKEN, else ~/.nixenv/github_token):
-# it lifts the 60 requests/hour anonymous limit, and --retag needs one to delete
-# a failed GitHub release.
+# REST API. A token is optional ($GITHUB_TOKEN, else git's credential for
+# github.com, else ~/.nixenv/github_token): it lifts the 60 requests/hour
+# anonymous limit, and --retag needs one to delete a failed GitHub release.
 # =============================================================================
 set -euo pipefail
+
+# Bracket ranges ([!A-Za-z0-9_]) must compare bytes whatever the locale (CORE-04).
+if [ -n "${LC_ALL:-}" ]; then export LANG="$LC_ALL"; unset LC_ALL; fi
+export LC_COLLATE=C
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
@@ -38,6 +42,7 @@ FORMULA="packaging/homebrew/Formula/nixenv.rb"
 WORKFLOW="release.yml"
 API="${GITHUB_API:-https://api.github.com}"
 POLL="${RELEASE_POLL_INTERVAL:-15}"     # seconds between workflow polls
+LOOKUP="${RELEASE_LOOKUP_INTERVAL:-4}"  # seconds between looks for the run (30 tries)
 
 c_red=$'\033[1;31m'; c_grn=$'\033[1;32m'; c_yel=$'\033[1;33m'; c_blu=$'\033[1;34m'; c_off=$'\033[0m'
 if [ ! -t 1 ]; then c_red=""; c_grn=""; c_yel=""; c_blu=""; c_off=""; fi
@@ -182,17 +187,72 @@ fi
 # The repo is public, so reads work anonymously (60 requests/hour per IP). A
 # token raises that and allows deleting a release; it goes to curl on stdin
 # (--config -), never on the command line where `ps` would show it.
-api_token="${GITHUB_TOKEN:-}"
-[ -n "$api_token" ] || api_token="$(cat "${GITHUB_TOKEN_FILE:-$HOME/.nixenv/github_token}" 2>/dev/null || true)"
-case "$api_token" in *[!A-Za-z0-9_]*) api_token="";; esac   # one line, token charset only
-api() {   # api [METHOD] <path under /repos/$REPO/>  → body on stdout, non-zero on HTTP error
-  local method=GET
-  [ "$#" -gt 1 ] && { method="$1"; shift; }
-  { if [ -n "$api_token" ]; then printf 'header = "Authorization: Bearer %s"\n' "$api_token"; fi; } \
-    | curl -fsS --max-time 20 --config - -X "$method" \
-        -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" \
-        "$API/repos/$REPO/$1"
+# Where it comes from, first found wins:
+#   1. $GITHUB_TOKEN                      an explicit choice for this run
+#   2. git's credential for github.com    the token you push with (a store file,
+#      the macOS Keychain, Git Credential Manager…), asked through
+#      `git credential fill` with every prompt off; only a GitHub-token-shaped
+#      password is used, never an account password
+#   3. ~/.nixenv/github_token             nixenv's read-only token (TOOL-07)
+api_token="" api_token_src="anonymous"
+git_credential_token() {
+  printf 'protocol=https\nhost=github.com\n\n' \
+    | GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false SSH_ASKPASS=/bin/false \
+      git -c credential.interactive=false credential fill 2>/dev/null \
+    | sed -n 's/^password=//p' | head -1
 }
+github_token_shaped() {   # one line, token charset, a GitHub token prefix
+  case "$1" in ""|*[!A-Za-z0-9_]*) return 1;; esac
+  case "$1" in ghp_*|github_pat_*|gho_*|ghu_*|ghs_*|ghr_*) return 0;; esac
+  return 1
+}
+if [ -n "${GITHUB_TOKEN:-}" ]; then
+  api_token="$GITHUB_TOKEN" api_token_src="\$GITHUB_TOKEN"
+else
+  _t="$(git_credential_token || true)"
+  if github_token_shaped "$_t"; then
+    api_token="$_t" api_token_src="git's credential for github.com"
+  else
+    _t="$(cat "${GITHUB_TOKEN_FILE:-$HOME/.nixenv/github_token}" 2>/dev/null || true)"
+    if [ -n "$_t" ]; then api_token="$_t" api_token_src="${GITHUB_TOKEN_FILE:-~/.nixenv/github_token}"; fi
+  fi
+  unset _t
+fi
+case "$api_token" in *[!A-Za-z0-9_]*) api_token="" api_token_src="anonymous";; esac   # one line, token charset only
+
+# api [METHOD] <path under /repos/$REPO/> → body on stdout. Returns 0 on 2xx,
+# 1 on any other answer (a 404 is a normal "not there"), 2 when going on is
+# pointless: the token is rejected (401) or the rate limit is hit. Anything but
+# a 404 is reported on stderr, so a failing lookup never looks like "not yet".
+# It runs in $(…), so it can't exit the script: callers do `|| api_fatal $?`.
+api() {
+  local method=GET code tmp
+  [ "$#" -gt 1 ] && { method="$1"; shift; }
+  tmp="$(mktemp)"
+  code="$( { if [ -n "$api_token" ]; then printf 'header = "Authorization: Bearer %s"\n' "$api_token"; fi; } \
+    | curl -sS --max-time 20 --config - -X "$method" -o "$tmp" -w '%{http_code}' \
+        -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" \
+        "$API/repos/$REPO/$1" 2>/dev/null )" || true
+  case "$code" in [0-9][0-9][0-9]) ;; *) code=000;; esac
+  cat "$tmp"
+  case "$code" in
+    2??) rm -f "$tmp"; return 0 ;;
+    404) rm -f "$tmp"; return 1 ;;
+    401) rm -f "$tmp"
+         warn "GitHub rejected the token from $api_token_src (HTTP 401: expired, revoked or mistyped).
+    Replace it, or pick another for this run: GITHUB_TOKEN=<token> ./release.sh $version"
+         return 2 ;;
+    403|429)
+      if [ "$code" = 429 ] || grep -qi 'rate limit' "$tmp"; then
+        rm -f "$tmp"
+        warn "GitHub API rate limit reached (HTTP $code, token: $api_token_src) — wait, or set GITHUB_TOKEN, then re-run ./release.sh $version"
+        return 2
+      fi ;;
+  esac
+  warn "GitHub API: HTTP $code for $method $1 (token: $api_token_src)"
+  rm -f "$tmp"; return 1
+}
+api_fatal() { if [ "$1" = 2 ]; then exit 1; fi; }
 # First value of a top-level-ish "key": in a JSON body (compact or pretty). Good
 # enough for the fields used here, which GitHub lists before any nested object.
 json_first() {
@@ -203,7 +263,8 @@ json_first() {
 # --- 3. tag ---------------------------------------------------------------------
 if [ "$tag_state" = "elsewhere" ]; then
   warn "--retag: $tag will be deleted on origin and re-created on the release commit"
-  release_id="$(api "releases/tags/$tag" 2>/dev/null | json_first id || true)"
+  rel_body="$(api "releases/tags/$tag")" || api_fatal $?
+  release_id="$(printf '%s' "$rel_body" | json_first id || true)"
   if [ -n "$release_id" ]; then
     [ -n "$api_token" ] || die "a GitHub release for $tag exists, and deleting it needs a token.
     Delete it at https://github.com/$REPO/releases/tag/$tag (or set GITHUB_TOKEN), then re-run --retag"
@@ -211,7 +272,7 @@ if [ "$tag_state" = "elsewhere" ]; then
   fi
   confirm "Move $tag?"
   if [ -n "$release_id" ]; then
-    api DELETE "releases/$release_id" >/dev/null || die "could not delete the GitHub release for $tag (token lacks Contents: write?)"
+    api DELETE "releases/$release_id" >/dev/null || { api_fatal $?; die "could not delete the GitHub release for $tag (token lacks Contents: write?)"; }
   fi
   git push --quiet origin ":refs/tags/$tag"
   git tag -d "$tag" >/dev/null 2>&1 || true
@@ -251,23 +312,24 @@ log "waiting for the '$WORKFLOW' run for $tag to appear"
 run_id="" i=0
 while [ -z "$run_id" ]; do
   # head_sha too: after --retag, an older run for the same tag name may exist.
-  run_id="$(api "actions/workflows/$WORKFLOW/runs?event=push&branch=$tag&head_sha=$tag_sha&per_page=1" 2>/dev/null \
-              | json_first id || true)"
+  runs="$(api "actions/workflows/$WORKFLOW/runs?event=push&branch=$tag&head_sha=$tag_sha&per_page=1")" || api_fatal $?
+  run_id="$(printf '%s' "$runs" | json_first id || true)"
   [ -n "$run_id" ] && break
-  i=$((i + 1)); [ "$i" -lt 30 ] || die "no '$WORKFLOW' run showed up for $tag — check https://github.com/$REPO/actions"
-  sleep 4
+  i=$((i + 1)); [ "$i" -lt 30 ] || die "no '$WORKFLOW' run showed up for $tag (commit ${tag_sha:0:7}) — check https://github.com/$REPO/actions"
+  sleep "$LOOKUP"
 done
 run_url="https://github.com/$REPO/actions/runs/$run_id"
 log "following run $run_id ($run_url)"
 status="" conclusion="" errs=0 last=""
 while :; do
-  if body="$(api "actions/runs/$run_id" 2>/dev/null)"; then
+  if body="$(api "actions/runs/$run_id")"; then
     errs=0
     status="$(printf '%s' "$body" | json_first status)"
     conclusion="$(printf '%s' "$body" | json_first conclusion)"
     [ "$status" = "$last" ] || { log "  $status"; last="$status"; }
     [ "$status" = completed ] && break
   else
+    api_fatal $?
     errs=$((errs + 1))
     [ "$errs" -lt 5 ] || die "GitHub API keeps failing (rate limit? set GITHUB_TOKEN) — follow it at $run_url, then re-run ./release.sh $version"
   fi
