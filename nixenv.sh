@@ -170,27 +170,27 @@ embedded_flake_lock() {
   "nodes": {
     "nixpkgs": {
       "locked": {
-        "lastModified": 1791426274,
-        "narHash": "sha256-MWhktfFtFE8Jl7bf9Pkp7TR5MSdYCjCswSo0Gkb4ywc=",
+        "lastModified": 1797719385,
+        "narHash": "sha256-UgwRsfGoNoMjKFOyAY/xWPsF2XcxUUAt54h///W4ceU=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "7c8764b7c7b09b34f632464276218ef9090eaa11",
+        "rev": "278fc0985ac9e8660f513971a9192699f0b63dd1",
         "type": "github"
       },
       "original": {
         "owner": "NixOS",
-        "ref": "nixos-26.05",
+        "ref": "nixos-26.11",
         "repo": "nixpkgs",
         "type": "github"
       }
     },
     "nixpkgs-unstable": {
       "locked": {
-        "lastModified": 1791594108,
-        "narHash": "sha256-XK4KceonkwD8LuMAt/vNrz982mXJM5jeHAxMwsUXXAQ=",
+        "lastModified": 1797460341,
+        "narHash": "sha256-NxW4dvb9hbBje56jymYsBWiG0ychvcbDJknuLDnO7zE=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "6510408d147d8c5e6d76043e899e9251756f6a75",
+        "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
         "type": "github"
       },
       "original": {
@@ -233,7 +233,7 @@ materialize_context() {
 
   # Stable channel for the whole toolchain; unstable ONLY for fast-moving tools
   # like the Claude CLI. Run `nixenv.sh update` to roll the locked revs forward.
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
   inputs.nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixos-unstable";
 
   outputs = { self, nixpkgs, nixpkgs-unstable }:
@@ -410,7 +410,7 @@ NIXENV_FLAKE
 
 FROM nixos/nix:2.32.8
 
-ARG NIXPKGS_CHANNEL=nixos-26.05
+ARG NIXPKGS_CHANNEL=nixos-26.11
 ARG NODE_MAJOR=22
 ARG PHP_PKG=85
 ARG RUST_CHANNEL=stable
@@ -5731,7 +5731,7 @@ dashboard_model_flake() {
 #      (The attribute name can be changed via the env var PROJECT_ATTR, but
 #      `default` is the convention — keep it unless told otherwise.)
 #   2. Pin `nixpkgs` to the SAME channel the base uses (currently
-#      `nixos-26.05`). Matching it means packages are shared in the store and
+#      `nixos-26.11`). Matching it means packages are shared in the store and
 #      versions stay consistent. A different pin still works but downloads a
 #      second nixpkgs and dedupes less.
 #   3. Only the flake files (`flake.nix` + `flake.lock`) are extracted from the
@@ -5754,9 +5754,9 @@ dashboard_model_flake() {
   description = "Project-specific dev dependencies (layered on the nixenv base toolchain)";
 
   inputs = {
-    # Keep this pin equal to the nixenv base toolchain (nixos-26.05) so the
+    # Keep this pin equal to the nixenv base toolchain (nixos-26.11) so the
     # shared Nix store is reused and tool versions line up.
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
 
     # OPTIONAL: a second input for bleeding-edge tools not yet in the stable
     # channel. Uncomment and use `unstable.<pkg>` in `paths` below if needed.

@@ -35,7 +35,7 @@
 {
   description = "Cloudflare Workers dev environment (nixenv template)";
 
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
 
   outputs = { self, nixpkgs, ... }:
     let

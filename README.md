@@ -1157,7 +1157,7 @@ with `PROJECT_ATTR`), typically a `buildEnv` of the extra tools:
 ```nix
 # flake.nix in your project repo
 {
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";   # match the base to share the store
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";   # match the base to share the store
   outputs = { self, nixpkgs }:
     let pkgs = import nixpkgs { system = "x86_64-linux"; config.allowUnfree = true; };
     in { packages.x86_64-linux.default = pkgs.buildEnv {

@@ -38,7 +38,7 @@
 #      (The attribute name can be changed via the env var PROJECT_ATTR, but
 #      `default` is the convention — keep it unless told otherwise.)
 #   2. Pin `nixpkgs` to the SAME channel the base uses (currently
-#      `nixos-26.05`). Matching it means packages are shared in the store and
+#      `nixos-26.11`). Matching it means packages are shared in the store and
 #      versions stay consistent. A different pin still works but downloads a
 #      second nixpkgs and dedupes less.
 #   3. Only the flake files (`flake.nix` + `flake.lock`) are extracted from the
@@ -61,9 +61,9 @@
   description = "Project-specific dev dependencies (layered on the nixenv base toolchain)";
 
   inputs = {
-    # Keep this pin equal to the nixenv base toolchain (nixos-26.05) so the
+    # Keep this pin equal to the nixenv base toolchain (nixos-26.11) so the
     # shared Nix store is reused and tool versions line up.
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
 
     # OPTIONAL: a second input for bleeding-edge tools not yet in the stable
     # channel. Uncomment and use `unstable.<pkg>` in `paths` below if needed.

@@ -30,7 +30,7 @@
 {
   description = "nixenv development environment (nixenv project flake)";
 
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";   # same pin as the base
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";   # same pin as the base
 
   outputs = { self, nixpkgs, ... }:
     let

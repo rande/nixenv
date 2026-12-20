@@ -33,7 +33,7 @@ enforced-by:
   `nixenv.sh` (TOOL-09). `dev/flake.nix` and `examples/hello` commit their
   own `flake.lock`, pinned to the same nixpkgs revision as the base lock so
   they share its store paths (`nix flake lock --override-input nixpkgs
-  github:NixOS/nixpkgs/<rev>`; the input still tracks `nixos-26.05`).
+  github:NixOS/nixpkgs/<rev>`; the input still tracks `nixos-26.11`).
 
 ## Why
 

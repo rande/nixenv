@@ -13,7 +13,7 @@ cat > "$tdir/demo.nix" <<'T'
 # nixenv:app-path     /srv/demo
 {
   description = "demo — project @@PROJECT@@ at @@APP_MOUNT@@ on @@DOMAIN@@:@@PORT@@";
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
   outputs = { self, nixpkgs, ... }: {
     packages.x86_64-linux.default = (import nixpkgs { system = "x86_64-linux"; }).hello;
     packages.aarch64-linux.default = (import nixpkgs { system = "aarch64-linux"; }).hello;
