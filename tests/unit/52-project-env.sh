@@ -132,4 +132,23 @@ assert_contains "$out" "env" "env with --with-home"
 assert_not_contains "$out" ".env.sh" ".env.sh never"
 assert_contains "$(declare -f import_meta_files)" 'env)' "import gates env"
 
+# Copies of a secret are secret too: a declined import's env.imported, editor
+# backups and swap files. A default export carried them all.
+X="$NIXTEST_HOME/leaky"; rm -rf "$X"; mkdir -p "$X/home/.ssh"
+for f in env env.imported env~ env.bak .env.swp .env.sh deploy_ssh_config.imported \
+         home/.git-credentials home/.git-credentials~ home/.gitconfig.credentials.orig \
+         home/.ssh/id_ed25519 allowed_hosts home/.gitconfig.identity; do
+  echo "TOKEN=x" > "$X/$f"
+done
+assert_eq "$(export_project_files "$X" 0 | tr '\n' ' ')" "allowed_hosts home/.gitconfig.identity " \
+  "a default export carries no secret and no copy of one"
+assert_eq "$(export_project_files "$X" 1 | tr '\n' ' ')" \
+  ".env.swp allowed_hosts env env.bak env~ home/.git-credentials home/.git-credentials~ home/.gitconfig.credentials.orig home/.gitconfig.identity home/.ssh/id_ed25519 " \
+  "--with-home carries them, but never .env.sh (regenerated) or *.imported (this machine's review copy)"
+path_in_list env.imported "$EXPORT_SKIP_PATHS" || fail "an archive's *.imported is ignored on import (EXP-04)"
+# The patterns are matched, never expanded against the current directory, and
+# filename expansion is back on afterwards.
+( cd "$X" && path_in_list env.other "$EXPORT_SECRET_PATHS" ) || fail "env.* expanded against the cwd"
+case $- in *f*) fail "path_in_list left filename expansion off";; esac
+
 echo "ok"

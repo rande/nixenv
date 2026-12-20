@@ -7,6 +7,7 @@ applies-to:
 enforced-by:
   - tests/unit/23-export-import.sh
   - tests/unit/25-ssh-key-auth.sh
+  - tests/unit/52-project-env.sh
   - tests/integration/14-export-import.sh
 ---
 
@@ -20,12 +21,15 @@ enforced-by:
   parameters, `ssh/authorized_keys.extra`, the home seed (dotfiles, git
   identity), and any file added in future.
 - It MUST NOT carry what is regenerated per machine (`EXPORT_SKIP_PATHS`):
-  `passwd`/`group`/`shadow`, `port`, `etc-hosts`, `.env.sh`, `flake/`, the generated
+  `passwd`/`group`/`shadow`, `port`, `etc-hosts`, `.env.sh`, `*.imported` (an
+  archive's file you declined, kept for review here), `flake/`, the generated
   `ssh/` files (`config`, `known_hosts`, `authorized_keys`, the project key and
   host key), and `capture`/`capture-trust`.
 - Secrets (`EXPORT_SECRET_PATHS`: `env` (RUN-17), the seed's
   `home/.git-credentials`, `home/.gitconfig.credentials`, `home/.ssh/`) travel
-  only with `--with-home`.
+  only with `--with-home`, and so does any copy of them: entries are shell
+  patterns (`env.*`, `env~`, `.env.sw?`, `home/.git-credentials*`…), matched by
+  `path_in_list` with filename expansion off.
 - Symlinks are never followed into an archive.
 
 ## Why
@@ -35,7 +39,9 @@ silently left new settings (deploy hosts, extra keys, the git identity) behind.
 The skipped files embed this machine's uid, port or paths, or would hand the
 project's ssh identity to whoever receives the archive. Capture state decides
 whether THIS machine's mitmproxy CA is trusted. Credentials follow the same
-opt-in as the home volume (EXP-05).
+opt-in as the home volume (EXP-05). A default export used to carry
+`env.imported` (written by every declined import of an `env`) and editor
+backups such as `env~`: exact names missed every copy of a secret.
 
 ## How
 

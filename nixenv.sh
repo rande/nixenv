@@ -7211,19 +7211,29 @@ cmd_delete() {
 #     and paths, and the project's keys are re-created so an archive someone
 #     hands you can't come with a key they also hold;
 #   * capture, capture-trust — whether THIS machine's mitmproxy CA is trusted.
-#   * .env.sh — generated from env on every start/deploy.
-EXPORT_SKIP_PATHS="passwd group shadow port etc-hosts .env.sh flake ssh/config ssh/known_hosts ssh/authorized_keys ssh/id_ed25519 ssh/id_ed25519.pub ssh/host_ed25519_key ssh/host_ed25519_key.pub capture capture-trust"
+#   * .env.sh — generated from env on every start/deploy;
+#   * *.imported — an archive's file you declined (import_gated), kept for
+#     review on THIS machine only.
+EXPORT_SKIP_PATHS="passwd group shadow port etc-hosts .env.sh *.imported flake ssh/config ssh/known_hosts ssh/authorized_keys ssh/id_ed25519 ssh/id_ed25519.pub ssh/host_ed25519_key ssh/host_ed25519_key.pub capture capture-trust"
 # Secrets: exported only with --with-home, like the home volume — the seed's
 # credentials, and <project>/env (environment variables, typically tokens).
-EXPORT_SECRET_PATHS="env home/.git-credentials home/.gitconfig.credentials home/.ssh"
+# Shell patterns: an editor's backup or swap file of a secret (env~, env.bak,
+# .env.swp, .git-credentials~) is as secret as the file itself.
+EXPORT_SECRET_PATHS="env env.* env~ .env.sw? home/.git-credentials* home/.gitconfig.credentials* home/.ssh"
 
-# path_in_list <relative path> <list>: the path, or a dir it sits under, is listed.
+# path_in_list <relative path> <list>: the path, or a dir it sits under, matches
+# an entry. Entries are shell patterns (`env.*`); filename expansion is off while
+# the list is split, so a pattern is never expanded against the current dir.
 path_in_list() {
-  local p
+  local p noglob=0 hit=1
+  case $- in *f*) noglob=1;; esac
+  set -f
   for p in $2; do
-    case "$1" in "$p"|"$p"/*) return 0;; esac
+    # shellcheck disable=SC2254  # unquoted on purpose: $p is a pattern
+    case "$1" in $p|$p/*) hit=0; break;; esac
   done
-  return 1
+  if [ "$noglob" = 0 ]; then set +f; fi
+  return "$hit"
 }
 
 # Regular files under <project>/ that an export carries, one relative path per

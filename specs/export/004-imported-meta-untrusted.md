@@ -16,7 +16,8 @@ enforced-by:
 
 - `import_meta_files`: regular files with plain relative paths only (no `..`,
   no odd characters), copied with `cat`; files in `EXPORT_SKIP_PATHS` are
-  ignored even when present.
+  ignored even when present (so an archive's `*.imported` never lands
+  next to the files it would shadow).
 - Files that change how the container is created, who can log in, or what runs
   next to the agent — `extra-parameters`, `deploy_ssh_config`,
   `deploy_gitconfig`, `deploy_known_hosts`, `ssh/authorized_keys.extra`, `env`
