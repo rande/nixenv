@@ -30,6 +30,15 @@ jobs:
       - name: Bash version in use
         run: bash --version | head -1
 
+      # Tests parse their output; a runner image update that changes one of
+      # these shows up here before it shows up as a puzzling failure.
+      - name: Tool versions
+        run: |
+          ssh -V 2>&1 || true
+          awk --version 2>&1 | head -1 || true
+          grep --version 2>&1 | head -1 || true
+          sed --version 2>&1 | head -1 || true
+
       - name: Shell syntax
         run: bash -n nixenv.sh
 

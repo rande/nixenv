@@ -72,7 +72,8 @@ assert_eq()        { [ "$1" = "$2" ]        || fail "${3:-assert_eq}: expected [
 code_only() { sed 's/[[:space:]]*#.*//'; }
 
 assert_contains()  { case "$1" in *"$2"*) ;; *) fail "${3:-assert_contains}: [$2] not found in: $1";; esac; }
-assert_not_contains(){ case "$1" in *"$2"*) fail "${3:-assert_not_contains}: [$2] unexpectedly present";; esac; }
+assert_not_contains(){ case "$1" in *"$2"*) fail "${3:-assert_not_contains}: [$2] unexpectedly present, in:
+$(printf '%s\n' "$1" | grep -nF -- "$2" | head -5)";; esac; }
 assert_file()      { [ -f "$1" ] || fail "${2:-assert_file}: missing file $1"; }
 assert_no_file()   { [ ! -e "$1" ] || fail "${2:-assert_no_file}: $1 should not exist"; }
 

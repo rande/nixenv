@@ -31,7 +31,17 @@ for f in "${files[@]}"; do
     0)  printf "${c_g}PASS${c_0}  %-40s (%ss)\n" "$name" "$dur"; pass=$((pass+1));;
     77) printf "${c_y}SKIP${c_0}  %-40s %s\n" "$name" "$(printf '%s' "$out" | tail -1)"; skipped=$((skipped+1));;
     *)  printf "${c_r}FAIL${c_0}  %-40s (%ss)\n" "$name" "$dur"
-        printf '%s\n' "$out" | sed 's/^/      /' | tail -15
+        # The FAIL: lines first: an assert that dumps a whole file puts its
+        # own message at the top, where a tail would cut it off.
+        printf '%s\n' "$out" | grep '^FAIL:' | sed 's/^/      /'
+        lines="$(printf '%s\n' "$out" | wc -l | tr -d ' ')"
+        if [ -n "${CI:-}" ] || [ "${NIXENV_TEST_VERBOSE:-0}" = 1 ] || [ "$lines" -le 15 ]; then
+          printf '      ── output (%s lines) ──\n' "$lines"
+          printf '%s\n' "$out" | sed 's/^/      /'
+        else
+          printf '      ── output: last 15 of %s lines (NIXENV_TEST_VERBOSE=1 shows all) ──\n' "$lines"
+          printf '%s\n' "$out" | sed 's/^/      /' | tail -15
+        fi
         failed=$((failed+1)); failed_names+=("$name");;
   esac
 done

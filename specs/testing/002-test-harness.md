@@ -27,3 +27,9 @@ Tests must never touch a user's real projects or containers.
 
 `tests/run-in-docker.sh` runs everything in disposable docker-in-docker (cache
 volume `nixenv-dind-cache`). `tests/lib.sh` sets `NIXENV_SH` itself.
+
+For a failed test the runner prints its `FAIL:` lines first, then the output:
+all of it in CI (`CI` set) or with `NIXENV_TEST_VERBOSE=1`, otherwise the
+last 15 lines. `assert_not_contains` names the matching lines. An assert that
+dumps a whole file used to have its own message cut off by the tail, and a CI
+log is all there is to go on.
