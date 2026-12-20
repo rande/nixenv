@@ -29,6 +29,14 @@
 
 set -euo pipefail
 
+# Bracket ranges in patterns ([a-z], [!a-zA-Z0-9_-]) follow the locale's
+# collation in Bash 3.2: on macOS in en_US.UTF-8, [a-z] also matches
+# uppercase (and accented) letters, so every name/path check below would let
+# them through. Compare bytes. LC_ALL would override LC_COLLATE, so its value
+# moves to LANG (the default for every other category) first. (CORE-04)
+if [ -n "${LC_ALL:-}" ]; then export LANG="$LC_ALL"; unset LC_ALL; fi
+export LC_COLLATE=C
+
 # Bump on release; the Homebrew formula's `test` asserts this matches its tag.
 NIXENV_VERSION="0.7.0"
 
