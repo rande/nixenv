@@ -59,20 +59,25 @@ assert_not_contains "$blk" "demo" "no project in the laptop block"
 assert_contains "$blk" "ssh -n devbox" "lookups never read the ProxyCommand's stdin"
 run --remote='a;b' >/dev/null 2>&1 && fail "an unsafe alias was accepted"
 if have ssh; then
+  # One option of `ssh -G` output, by its exact (lowercase) name: a substring
+  # match also hits other options (OpenSSH prints nohostauthenticationforproxycommand).
+  # "none" is how ssh spells an unset command.
+  opt() { printf "%s\n" "$g" | awk -v k="$1" "\$1 == k && \$2 != \"none\""; }
   printf '%s\n' "$blk" > "$NIXTEST_HOME/laptop_config"
   g="$(ssh -F "$NIXTEST_HOME/laptop_config" -G devbox.demo 2>&1)" || fail "ssh can't parse the block: $g"
   assert_contains "$g" "knownhostscommand /bin/sh -c" "host key fetched from the remote"
   assert_contains "$g" "stricthostkeychecking true" "strict host key checking"
   assert_contains "$g" "userknownhostsfile /dev/null" "no local known_hosts to go stale"
-  assert_not_contains "$g" "remotecommand" "<alias>.<p> is a plain shell"
+  assert_contains "$(opt proxycommand)" "ssh-config --port %n" "<alias>.<p> goes through the port lookup (opt() works)"
+  assert_eq "$(opt remotecommand)" "" "<alias>.<p> is a plain shell"
   g="$(ssh -F "$NIXTEST_HOME/laptop_config" -G devbox.demo.work 2>&1)"
   assert_contains "$g" "remotecommand $PROFILE/bin/zmx attach devbox.demo.work" "<alias>.<p>.<x> attaches zmx"
   # a local nixenv project of the same name must not capture the remote one
   printf 'Host demo demo.*\n    HostKeyAlias nixenv-demo\n    Port 23456\n\n%s\n' "$blk" > "$NIXTEST_HOME/laptop_config"
   g="$(ssh -F "$NIXTEST_HOME/laptop_config" -G devbox.demo 2>&1)"
-  assert_not_contains "$g" "hostkeyalias" "a local project's block does not apply"
+  assert_eq "$(opt hostkeyalias)" "" "a local project's block does not apply"
   g="$(ssh -F "$NIXTEST_HOME/laptop_config" -G devbox 2>&1)"
-  assert_not_contains "$g" "proxycommand" "the jump host itself is not proxied"
+  assert_eq "$(opt proxycommand)" "" "the jump host itself is not proxied"
 fi
 
 # Early dispatch: the plumbing runs before materialize_context.
